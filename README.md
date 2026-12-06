@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/35926114/README.md)
 # rinseframe
 
 A small object-oriented Python library for cleaning pandas DataFrames.
