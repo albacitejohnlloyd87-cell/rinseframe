@@ -17,6 +17,7 @@ class Pipeline:
     """
 
     def __init__(self, cleaners=None):
+        """Create a pipeline, optionally with starting cleaners."""
         self._steps = []
         self._history = []
         for cleaner in cleaners or []:
@@ -65,13 +66,17 @@ class Pipeline:
 
     # ---- dunder methods ----------------------------------------------------
     def __len__(self):
+        """Return the number of cleaners in the pipeline."""
         return len(self._steps)
 
     def __iter__(self):
+        """Iterate over the cleaners in the order they will run."""
         return iter(sorted(self._steps))
 
     def __getitem__(self, index):
-        return self._steps[index]
+        """Return the cleaner at ``index`` (in the order they will run)."""
+        return sorted(self._steps)[index]
 
     def __repr__(self):
-        return f"Pipeline(steps={len(self)}: {self._steps!r})"
+        """Return a readable text showing the number of steps."""
+        return f"Pipeline(steps={len(self)}: {sorted(self._steps)!r})"
