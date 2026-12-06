@@ -18,7 +18,9 @@ class TestOutlierCleaner(unittest.TestCase):
         cleaner = OutlierCleaner(columns=["age"])
         result = cleaner.find_outliers(self.df)
 
-        self.assertEqual(result["age"].tolist(), [100])
+        # find_outliers returns a True/False mask: one value per row
+        self.assertEqual(result.tolist(), [False] * 6 + [True])
+        self.assertEqual(self.df[result]["age"].tolist(), [100])
 
     def test_drop_outliers(self):
         cleaner = OutlierCleaner(method="drop")
@@ -48,7 +50,7 @@ class TestOutlierCleaner(unittest.TestCase):
         cleaner.apply(self.df)
 
         self.assertEqual(
-            cleaner.last_report["outliers_found"], 1
+            cleaner.last_report["outlier_rows"], 1
         )
 
     def test_equality(self):
