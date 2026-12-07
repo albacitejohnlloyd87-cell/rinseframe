@@ -14,7 +14,7 @@ class MissingValueCleaner(Cleaner):
     Args:
         strategy: One of ``"drop"``, ``"mean"``, ``"median"``, ``"mode"``
             or ``"constant"``. ``"mean"`` and ``"median"`` skip
-            non-numeric columns, which keep their missing values.
+            text and True/False columns, which keep their missing values.
         fill_value: Value used when ``strategy="constant"``.
         columns: List of columns to clean. ``None`` means all columns.
         priority: Execution order inside a pipeline.
@@ -108,7 +108,8 @@ class MissingValueCleaner(Cleaner):
         else:
             for col in cols:
                 if self._strategy in ("mean", "median"):
-                    if not pd.api.types.is_numeric_dtype(result[col]):
+                    if (not pd.api.types.is_numeric_dtype(result[col])
+                            or pd.api.types.is_bool_dtype(result[col])):
                         continue  # mean/median only make sense for numbers
                     value = getattr(result[col], self._strategy)()
                 else:  # mode
