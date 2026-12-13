@@ -3,6 +3,7 @@
 import pandas as pd
 
 from .base import Cleaner
+from .utils import merge_sort
 
 
 class Pipeline:
@@ -51,7 +52,7 @@ class Pipeline:
         """
         self._history = []
         result = df.copy()
-        for step in sorted(self._steps):  # uses Cleaner.__lt__
+        for step in merge_sort(self._steps):  # uses Cleaner.__lt__
             result = step.apply(result)  # polymorphic call
             self._history.append({"step": step.name, **step.last_report})
         return result
@@ -71,12 +72,12 @@ class Pipeline:
 
     def __iter__(self):
         """Iterate over the cleaners in the order they will run."""
-        return iter(sorted(self._steps))
+        return iter(merge_sort(self._steps))
 
     def __getitem__(self, index):
         """Return the cleaner at ``index`` (in the order they will run)."""
-        return sorted(self._steps)[index]
+        return merge_sort(self._steps)[index]
 
     def __repr__(self):
         """Return a readable text showing the number of steps."""
-        return f"Pipeline(steps={len(self)}: {sorted(self._steps)!r})"
+        return f"Pipeline(steps={len(self)}: {merge_sort(self._steps)!r})"
