@@ -74,7 +74,7 @@ def main():
     print(clean)
 
     show("6. What each step changed")
-    print(pipe.summary().fillna("").to_string(index=False))
+    print(pipe.summary().astype(object).fillna("").to_string(index=False))
 
     show("7. Before and after")
     print("before:", summarize(df))
