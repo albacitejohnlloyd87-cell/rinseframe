@@ -3,9 +3,11 @@
 import pandas as pd
 
 from .base import Cleaner
-from .utils import as_column_list
+from .utils import (as_column_list, count_missing_values, is_missing, mean,
+                    median, mode, positions_of_complete_rows, present_values)
 
 _VALID_STRATEGIES = ("drop", "mean", "median", "mode", "constant")
+_CALCULATORS = {"mean": mean, "median": median, "mode": mode}
 
 
 class MissingValueCleaner(Cleaner):
@@ -74,6 +76,37 @@ class MissingValueCleaner(Cleaner):
             return series.astype("Float64")
         return series
 
+    @classmethod
+    def _fill(cls, series, value):
+        """Return a copy of ``series`` with missing cells set to ``value``.
+
+        Time complexity: O(n).
+        """
+        series = cls._prepare(series, value)
+        filled = [value if is_missing(v) else v for v in series.tolist()]
+        dtype = series.dtype
+        # do not silently convert the fill value to the column's type
+        types = pd.api.types
+        if isinstance(value, str):
+            mismatch = types.is_numeric_dtype(dtype)
+        elif isinstance(value, bool):
+            mismatch = not (types.is_bool_dtype(dtype)
+                            or types.is_object_dtype(dtype)
+                            or isinstance(dtype, pd.CategoricalDtype))
+        else:
+            mismatch = (types.is_bool_dtype(dtype)
+                        or isinstance(dtype, pd.StringDtype)
+                        # a number must not turn into a date near 1970
+                        or (dtype.kind in "mM" and types.is_number(value)))
+        if mismatch:
+            dtype = object
+        try:
+            return pd.Series(filled, index=series.index, dtype=dtype,
+                             name=series.name)
+        except (TypeError, ValueError):
+            return pd.Series(filled, index=series.index, dtype=object,
+                             name=series.name)
+
     def count_missing(self, df):
         """Count missing values per column.
 
@@ -83,7 +116,9 @@ class MissingValueCleaner(Cleaner):
         Returns:
             pandas.Series: Number of missing values for each target column.
         """
-        return df[self._target_columns(df)].isna().sum()
+        cols = self._target_columns(df)
+        counts = [count_missing_values(df[col].tolist()) for col in cols]
+        return pd.Series(counts, index=cols, dtype="int64")
 
     def apply(self, df):
         """Fill or drop missing values according to the strategy.
@@ -96,31 +131,29 @@ class MissingValueCleaner(Cleaner):
         """
         result = df.copy()
         cols = self._target_columns(result)
-        missing_before = int(result[cols].isna().sum().sum())
+        missing_before = int(self.count_missing(result).to_numpy().sum())
 
         if self._strategy == "drop":
-            result = result.dropna(subset=cols)
-        elif self._strategy == "constant":
-            for col in cols:
-                if result[col].isna().any():
-                    series = self._prepare(result[col], self._fill_value)
-                    result[col] = series.fillna(self._fill_value)
+            result = result.iloc[positions_of_complete_rows(result, cols)]
         else:
             for col in cols:
-                if self._strategy in ("mean", "median"):
-                    if (not pd.api.types.is_numeric_dtype(result[col])
+                values = result[col].tolist()
+                if count_missing_values(values) == 0:
+                    continue
+                if self._strategy == "constant":
+                    value = self._fill_value
+                else:
+                    if self._strategy in ("mean", "median") and (
+                            not pd.api.types.is_numeric_dtype(result[col])
                             or pd.api.types.is_bool_dtype(result[col])):
                         continue  # mean/median only make sense for numbers
-                    value = getattr(result[col], self._strategy)()
-                else:  # mode
-                    modes = result[col].mode()
-                    if modes.empty:
-                        continue
-                    value = modes.iloc[0]
-                if result[col].isna().any():
-                    result[col] = self._prepare(result[col], value).fillna(value)
+                    present = present_values(values)
+                    if not present:
+                        continue  # nothing to calculate from
+                    value = _CALCULATORS[self._strategy](present)
+                result[col] = self._fill(result[col], value)
 
-        missing_after = int(result[cols].isna().sum().sum())
+        missing_after = int(self.count_missing(result).to_numpy().sum())
         self._record(df, result, missing_before=missing_before,
                      missing_after=missing_after)
         return result
