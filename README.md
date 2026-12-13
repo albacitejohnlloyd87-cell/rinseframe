@@ -113,6 +113,19 @@ classDiagram
     Pipeline *-- "many" Cleaner
 ```
 
+## Our own algorithms
+pandas holds the data. The cleaning calculations are written by our group in `utils.py` and the cleaners.
+
+| Task | Method | Time complexity |
+|---|---|---|
+| Duplicates | hash table of row keys | O(n * k) on average |
+| Drop or fill missing values | one scan per column | O(n * k) |
+| Mean | running total | O(n) |
+| Mode | frequency count, then sort tied values | O(n), up to O(n log n) when many values tie |
+| Median, quartiles | merge sort and interpolation | O(n log n) |
+
+n = rows, k = columns checked.
+
 ## OOP concepts used
 | Concept | Where |
 |---|---|
