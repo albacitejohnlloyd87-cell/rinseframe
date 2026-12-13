@@ -3,7 +3,7 @@
 import pandas as pd
 
 from .base import Cleaner
-from .utils import as_column_list
+from .utils import (as_column_list, is_missing, present_values, quantile)
 
 
 class OutlierCleaner(Cleaner):
@@ -48,8 +48,11 @@ class OutlierCleaner(Cleaner):
                 and not pd.api.types.is_bool_dtype(df[c])]
 
     def _limits(self, series):
-        """Return ``(lower, upper)`` outlier limits for a numeric Series."""
-        q1, q3 = series.quantile(0.25), series.quantile(0.75)
+        """Return ``(lower, upper)`` limits, or ``None`` if there is no data."""
+        values = present_values(series.tolist())
+        if not values:
+            return None
+        q1, q3 = quantile(values, 0.25), quantile(values, 0.75)
         iqr = q3 - q1
         return q1 - self._factor * iqr, q3 + self._factor * iqr
 
@@ -61,12 +64,42 @@ class OutlierCleaner(Cleaner):
 
         Returns:
             pandas.Series: ``True`` for rows with at least one outlier.
+
+        Time complexity: O(k * n log n) for n rows and k numeric columns.
         """
-        mask = pd.Series(False, index=df.index)
+        flags = [False] * len(df)
         for col in self._numeric_columns(df):
-            low, high = self._limits(df[col])
-            mask |= (df[col] < low) | (df[col] > high)
-        return mask
+            limits = self._limits(df[col])
+            if limits is None:
+                continue
+            low, high = limits
+            for pos, value in enumerate(df[col].tolist()):
+                if not is_missing(value) and (value < low or value > high):
+                    flags[pos] = True
+        return pd.Series(flags, index=df.index, dtype=bool)
+
+    def _clip(self, series):
+        """Return ``series`` with outliers capped at the limits."""
+        limits = self._limits(series)
+        if limits is None:
+            return series
+        low, high = limits
+        clipped = []
+        changed = False
+        for value in series.tolist():
+            if not is_missing(value) and value < low:
+                value, changed = low, True
+            elif not is_missing(value) and value > high:
+                value, changed = high, True
+            clipped.append(value)
+        if not changed:
+            return series
+        dtype = series.dtype
+        if pd.api.types.is_integer_dtype(dtype):  # limits can have decimals
+            dtype = ("Float64" if pd.api.types.is_extension_array_dtype(dtype)
+                     else "float64")
+        return pd.Series(clipped, index=series.index, dtype=dtype,
+                         name=series.name)
 
     def apply(self, df):
         """Drop or clip outliers.
@@ -79,19 +112,15 @@ class OutlierCleaner(Cleaner):
         """
         result = df.copy()
         mask = self.find_outliers(df)
+        outlier_rows = 0
+        for flag in mask.tolist():
+            outlier_rows += flag
         if self._method == "drop":
             result = result[~mask]
         else:
             for col in self._numeric_columns(result):
-                low, high = self._limits(df[col])
-                series = result[col]
-                # nullable integers cannot hold a limit that has decimals
-                if (pd.api.types.is_extension_array_dtype(series.dtype)
-                        and pd.api.types.is_integer_dtype(series.dtype)
-                        and ((series < low) | (series > high)).any()):
-                    series = series.astype("Float64")
-                result[col] = series.clip(low, high)
-        self._record(df, result, outlier_rows=int(mask.sum()))
+                result[col] = self._clip(result[col])
+        self._record(df, result, outlier_rows=outlier_rows)
         return result
 
     def _config(self):
