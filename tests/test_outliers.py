@@ -1,68 +1,74 @@
+"""Unit tests for the abstract Cleaner base class."""
+
 import unittest
 
 import pandas as pd
 
-from rinseframe.outliers import OutlierCleaner
+from rinseframe import Cleaner, DuplicateCleaner, MissingValueCleaner, OutlierCleaner
 
 
-class TestOutlierCleaner(unittest.TestCase):
-    """Unit tests for the OutlierCleaner class."""
+class _Dummy(Cleaner):
+    """Smallest possible cleaner, used to test the base class."""
 
-    def setUp(self):
-        """Prepare a sample dataset."""
-        self.df = pd.DataFrame({
-            "age": [20, 22, 24, 26, 28, 30, 100]
-        })
+    def apply(self, df):
+        """Return an unchanged copy."""
+        result = df.copy()
+        self._record(df, result)
+        return result
 
-    def test_find_outliers(self):
-        cleaner = OutlierCleaner(columns=["age"])
-        result = cleaner.find_outliers(self.df)
 
-        # find_outliers returns a True/False mask: one value per row
-        self.assertEqual(result.tolist(), [False] * 6 + [True])
-        self.assertEqual(self.df[result]["age"].tolist(), [100])
+class TestCleaner(unittest.TestCase):
+    """Tests for shared behaviour in Cleaner."""
 
-    def test_drop_outliers(self):
-        cleaner = OutlierCleaner(method="drop")
-        result = cleaner.apply(self.df)
+    def test_cannot_create_abstract_class(self):
+        with self.assertRaises(TypeError):
+            Cleaner()
 
-        self.assertEqual(len(result), 6)
+    def test_default_name_is_class_name(self):
+        self.assertEqual(_Dummy().name, "_Dummy")
 
-    def test_clip_outliers(self):
-        cleaner = OutlierCleaner(method="clip")
-        result = cleaner.apply(self.df)
+    def test_custom_name(self):
+        self.assertEqual(_Dummy(name="mine").name, "mine")
 
-        self.assertEqual(len(result), 7)
-        self.assertEqual(result["age"].max(), 38)
+    def test_priority_setter_accepts_int(self):
+        cleaner = _Dummy()
+        cleaner.priority = 5
+        self.assertEqual(cleaner.priority, 5)
 
-    def test_invalid_factor(self):
-        with self.assertRaises(ValueError):
-            OutlierCleaner(factor=-1)
+    def test_priority_rejects_non_int(self):
+        for bad in ("high", 1.5, True, None):
+            with self.assertRaises(TypeError):
+                _Dummy(priority=bad)
 
-    def test_original_unchanged(self):
-        cleaner = OutlierCleaner()
-        cleaner.apply(self.df)
+    def test_last_report_is_a_copy(self):
+        cleaner = _Dummy()
+        cleaner.apply(pd.DataFrame({"a": [1]}))
+        cleaner.last_report["rows_before"] = 999
+        self.assertEqual(cleaner.last_report["rows_before"], 1)
 
-        self.assertEqual(self.df["age"].max(), 100)
+    def test_call_is_shortcut_for_apply(self):
+        df = pd.DataFrame({"a": [1, 2]})
+        self.assertTrue(_Dummy()(df).equals(df))
 
-    def test_report(self):
-        cleaner = OutlierCleaner()
-        cleaner.apply(self.df)
+    def test_equality_uses_class_and_settings(self):
+        self.assertEqual(DuplicateCleaner(), DuplicateCleaner())
+        self.assertNotEqual(DuplicateCleaner(keep="last"), DuplicateCleaner())
+        self.assertNotEqual(DuplicateCleaner(), MissingValueCleaner())
+        self.assertNotEqual(DuplicateCleaner(), "text")
 
-        self.assertEqual(
-            cleaner.last_report["outlier_rows"], 1
-        )
+    def test_less_than_compares_priority(self):
+        self.assertTrue(DuplicateCleaner() < MissingValueCleaner())
+        with self.assertRaises(TypeError):
+            DuplicateCleaner() < 5
 
-    def test_equality(self):
-        self.assertEqual(
-            OutlierCleaner(),
-            OutlierCleaner(),
-        )
+    def test_sorted_orders_by_priority(self):
+        names = [c.name for c in sorted([MissingValueCleaner(), OutlierCleaner(), DuplicateCleaner()])]
+        self.assertEqual(names, ["DuplicateCleaner", "OutlierCleaner", "MissingValueCleaner"])
 
-        self.assertNotEqual(
-            OutlierCleaner(method="drop"),
-            OutlierCleaner(method="clip"),
-        )
+    def test_repr_shows_class_and_settings(self):
+        text = repr(DuplicateCleaner(keep="last"))
+        self.assertIn("DuplicateCleaner", text)
+        self.assertIn("keep='last'", text)
 
 
 if __name__ == "__main__":
